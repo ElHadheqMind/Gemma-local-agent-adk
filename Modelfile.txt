@@ -1,0 +1,68 @@
+
+# FROM gemma-3-1b-it-Q4_K_M.gguf
+
+FROM gemma-3-1b-it-Q4_K_M.gguf
+TEMPLATE """
+{{- /* System message at the beginning, if there is .System or .Tools */ -}}
+{{- if or .System .Tools }}
+<start_of_turn>user
+{{- if .System }}
+{{ .System }}
+{{- end }}
+{{- if .Tools }}
+You are a helpful assistant with the ability to call tools. Use them only when necessary.
+
+**Available tools (in JSON format):**
+{{ range .Tools }}
+{{ . }}
+{{ end }}
+
+**Tool call format:**
+<tool_call>
+{"name": "tool_name", "parameters": {"param1": "value1", "param2": "value2"}}
+</tool_call>
+{{- end }}
+<end_of_turn>
+{{- end }}
+
+{{- /* Processing messages */ -}}
+{{- range $i, $_ := .Messages }}
+{{- $last := eq (len (slice $.Messages $i)) 1 }}
+
+{{- /* User messages (standard or providing tool response) */ -}}
+{{- if eq .Role "user" }}
+<start_of_turn>user
+{{ .Content }}<end_of_turn>
+{{- /* Start model turn if this is the last message */ -}}
+{{ if $last }}<start_of_turn>model
+{{ end }}
+
+{{- /* Assistant messages (response or tool call) */ -}}
+{{- else if eq .Role "assistant" }}
+<start_of_turn>model
+{{- if .ToolCalls }}
+{{- /* Output the tool call request(s) */ -}}
+<tool_call>
+{{- range .ToolCalls }}
+{"name": "{{ .Function.Name }}", "parameters": {{ .Function.Arguments }}}
+{{- end }}
+</tool_call>
+{{- else }}
+{{ .Content }}
+{{- end }}
+{{- /* End turn if this is not the last message */ -}}
+{{- if not $last }}<end_of_turn>
+{{ end }}
+
+{{- /* Tool results are sent back to the model as part of the user turn */ -}}
+{{- else if eq .Role "tool" }}
+<start_of_turn>user
+<tool_response>
+{{ .Content }}
+</tool_response><end_of_turn>
+{{- /* Start model turn if this is the last message */ -}}
+{{ if $last }}<start_of_turn>model
+{{ end }}
+{{- end }}
+{{- end }}
+"""
